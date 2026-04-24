@@ -25,3 +25,33 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+
+## HomeTasks Application
+
+Russian-language homework platform with pink/magenta theme. Three roles:
+- **ADMIN**: distributes registered students into classes, assigns teachers + subject to classes, manages users
+- **TEACHER**: chooses subject at registration, creates tasks (text answer or multiple-choice tests), grades submissions
+- **STUDENT**: views assigned tasks, submits answers, sees grades and feedback
+
+### Architecture
+
+- `artifacts/api-server` — Express 5 + Drizzle, port 8080, paths=["/api"]
+- `artifacts/hometasks` — React + Vite + wouter + TanStack Query + shadcn/ui, port via `PORT` env, base="/"
+- Shared via `@workspace/db`, `@workspace/api-zod`, `@workspace/api-client-react`
+- Session auth via `express-session` with `SESSION_SECRET` (cookie, sameSite=lax, httpOnly)
+- Frontend uses `credentials:include` patched into `window.fetch` in `lib/queryClient.ts`
+
+### Key files
+
+- API: `src/routes/{auth,admin,classes,subjects,tasks,index}.ts`, `src/lib/{session,auth,subjects}.ts`
+- Web: `src/App.tsx`, `src/lib/{queryClient,auth-context,format}.ts`, `src/components/AppShell.tsx`
+- Pages: `login`, `register`, `dashboard`, `classes`, `class-detail`, `users`, `tasks`, `task-new`, `task-detail`
+
+### Default admin
+
+`admin@hometasks.local` / `admin123` (seeded via SQL)
+
+### Subjects
+
+15 RU subjects in `src/lib/subjects.ts` (Математика, Физика, Химия, ...)
+

@@ -1,22 +1,25 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: HomeTasks API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: auth
+  - name: admin
+  - name: classes
+  - name: subjects
+  - name: tasks
+  - name: submissions
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +27,539 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterBody"
+      responses:
+        "200":
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUser"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUser"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Logout
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUser"
+        "401":
+          description: Not signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /admin/users:
+    get:
+      operationId: listUsers
+      tags: [admin]
+      summary: List all users (admin)
+      parameters:
+        - in: query
+          name: role
+          schema:
+            type: string
+            enum: [admin, teacher, student]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+
+  /admin/stats:
+    get:
+      operationId: getAdminStats
+      tags: [admin]
+      summary: Admin dashboard summary
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminStats"
+
+  /admin/unassigned-students:
+    get:
+      operationId: listUnassignedStudents
+      tags: [admin]
+      summary: Students not yet placed in any class
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+
+  /classes:
+    get:
+      operationId: listClasses
+      tags: [classes]
+      summary: List classes (scoped to role)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClassWithDetails"
+    post:
+      operationId: createClass
+      tags: [classes]
+      summary: Create a class (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateClassBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassRecord"
+
+  /classes/{classId}:
+    get:
+      operationId: getClass
+      tags: [classes]
+      summary: Get class detail
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassWithDetails"
+    delete:
+      operationId: deleteClass
+      tags: [classes]
+      summary: Delete a class (admin)
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+
+  /classes/{classId}/students:
+    get:
+      operationId: listClassStudents
+      tags: [classes]
+      summary: Students in a class
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+    post:
+      operationId: addStudentToClass
+      tags: [classes]
+      summary: Add a student to a class (admin)
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddStudentBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+
+  /classes/{classId}/students/{studentId}:
+    delete:
+      operationId: removeStudentFromClass
+      tags: [classes]
+      summary: Remove a student from a class (admin)
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: studentId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+
+  /classes/{classId}/teachers:
+    get:
+      operationId: listClassTeachers
+      tags: [classes]
+      summary: Teachers (with subject) for a class
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClassTeacher"
+    post:
+      operationId: assignTeacherToClass
+      tags: [classes]
+      summary: Assign teacher with subject to a class (admin)
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignTeacherBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClassTeacher"
+
+  /classes/{classId}/teachers/{teacherId}:
+    delete:
+      operationId: removeTeacherFromClass
+      tags: [classes]
+      summary: Remove teacher from class (admin)
+      parameters:
+        - in: path
+          name: classId
+          required: true
+          schema:
+            type: integer
+        - in: path
+          name: teacherId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+
+  /subjects:
+    get:
+      operationId: listSubjects
+      tags: [subjects]
+      summary: List supported subjects
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [tasks]
+      summary: List tasks (scoped to role)
+      parameters:
+        - in: query
+          name: classId
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaskWithMeta"
+    post:
+      operationId: createTask
+      tags: [tasks]
+      summary: Create task (teacher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRecord"
+
+  /tasks/{taskId}:
+    get:
+      operationId: getTask
+      tags: [tasks]
+      summary: Get a task
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskDetail"
+    put:
+      operationId: updateTask
+      tags: [tasks]
+      summary: Update a task (teacher)
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRecord"
+    delete:
+      operationId: deleteTask
+      tags: [tasks]
+      summary: Delete a task (teacher)
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ok"
+
+  /tasks/{taskId}/submit:
+    post:
+      operationId: submitTask
+      tags: [submissions]
+      summary: Submit answers (student)
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitTaskBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionRecord"
+
+  /tasks/{taskId}/submissions:
+    get:
+      operationId: listTaskSubmissions
+      tags: [submissions]
+      summary: List submissions for a task (teacher)
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubmissionWithStudent"
+
+  /submissions/{submissionId}/grade:
+    post:
+      operationId: gradeSubmission
+      tags: [submissions]
+      summary: Grade a submission (teacher)
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GradeSubmissionBody"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionRecord"
+
+  /my/recent-activity:
+    get:
+      operationId: getRecentActivity
+      tags: [tasks]
+      summary: Recent activity feed (scoped to role)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +567,463 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    Ok:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required: [ok]
+
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    Role:
+      type: string
+      enum: [admin, teacher, student]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        fullName:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        subject:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+      required: [id, email, fullName, role, createdAt]
+
+    AuthUser:
+      allOf:
+        - $ref: "#/components/schemas/User"
+
+    RegisterBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+          minLength: 6
+        fullName:
+          type: string
+        role:
+          type: string
+          enum: [teacher, student]
+        subject:
+          type: string
+          nullable: true
+      required: [email, password, fullName, role]
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+      required: [email, password]
+
+    AdminStats:
+      type: object
+      properties:
+        totalStudents:
+          type: integer
+        totalTeachers:
+          type: integer
+        totalClasses:
+          type: integer
+        unassignedStudents:
+          type: integer
+        unassignedTeachers:
+          type: integer
+      required: [totalStudents, totalTeachers, totalClasses, unassignedStudents, unassignedTeachers]
+
+    CreateClassBody:
+      type: object
+      properties:
+        name:
+          type: string
+        gradeLevel:
+          type: string
+          nullable: true
+      required: [name]
+
+    ClassRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        gradeLevel:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+      required: [id, name, createdAt]
+
+    ClassWithDetails:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        gradeLevel:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+        studentCount:
+          type: integer
+        teachers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClassTeacher"
+      required: [id, name, createdAt, studentCount, teachers]
+
+    AddStudentBody:
+      type: object
+      properties:
+        studentId:
+          type: integer
+      required: [studentId]
+
+    AssignTeacherBody:
+      type: object
+      properties:
+        teacherId:
+          type: integer
+        subject:
+          type: string
+      required: [teacherId, subject]
+
+    ClassTeacher:
+      type: object
+      properties:
+        teacherId:
+          type: integer
+        teacherName:
+          type: string
+        teacherEmail:
+          type: string
+        subject:
+          type: string
+        classId:
+          type: integer
+      required: [teacherId, teacherName, teacherEmail, subject, classId]
+
+    TaskType:
+      type: string
+      enum: [text, multiple_choice]
+
+    QuestionOption:
+      type: object
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+      required: [id, text]
+
+    TestQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        prompt:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionOption"
+        correctOptionId:
+          type: string
+      required: [id, prompt, options, correctOptionId]
+
+    CreateTaskBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        deadline:
+          type: string
+        type:
+          $ref: "#/components/schemas/TaskType"
+        classId:
+          type: integer
+        subject:
+          type: string
+        questions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/TestQuestion"
+      required: [title, description, deadline, type, classId, subject]
+
+    UpdateTaskBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        deadline:
+          type: string
+        questions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/TestQuestion"
+      required: [title, description, deadline]
+
+    TaskRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        deadline:
+          type: string
+        type:
+          $ref: "#/components/schemas/TaskType"
+        classId:
+          type: integer
+        teacherId:
+          type: integer
+        subject:
+          type: string
+        questions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/TestQuestion"
+        createdAt:
+          type: string
+      required: [id, title, description, deadline, type, classId, teacherId, subject, createdAt]
+
+    TaskWithMeta:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        deadline:
+          type: string
+        type:
+          $ref: "#/components/schemas/TaskType"
+        classId:
+          type: integer
+        className:
+          type: string
+        teacherId:
+          type: integer
+        teacherName:
+          type: string
+        subject:
+          type: string
+        createdAt:
+          type: string
+        submissionCount:
+          type: integer
+        gradedCount:
+          type: integer
+        mySubmissionStatus:
+          type: string
+          nullable: true
+          enum: [not_submitted, submitted, checked]
+        myScore:
+          type: number
+          nullable: true
+      required: [id, title, description, deadline, type, classId, className, teacherId, teacherName, subject, createdAt, submissionCount, gradedCount]
+
+    TaskDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        deadline:
+          type: string
+        type:
+          $ref: "#/components/schemas/TaskType"
+        classId:
+          type: integer
+        className:
+          type: string
+        teacherId:
+          type: integer
+        teacherName:
+          type: string
+        subject:
+          type: string
+        questions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/TestQuestion"
+        createdAt:
+          type: string
+        mySubmission:
+          allOf:
+            - $ref: "#/components/schemas/SubmissionRecord"
+          nullable: true
+      required: [id, title, description, deadline, type, classId, className, teacherId, teacherName, subject, createdAt]
+
+    SubmissionStatus:
+      type: string
+      enum: [submitted, checked]
+
+    SubmitTaskBody:
+      type: object
+      properties:
+        textAnswer:
+          type: string
+          nullable: true
+        choiceAnswers:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              questionId:
+                type: string
+              optionId:
+                type: string
+            required: [questionId, optionId]
+
+    SubmissionRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        taskId:
+          type: integer
+        studentId:
+          type: integer
+        textAnswer:
+          type: string
+          nullable: true
+        choiceAnswers:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              questionId:
+                type: string
+              optionId:
+                type: string
+            required: [questionId, optionId]
+        score:
+          type: number
+          nullable: true
+        maxScore:
+          type: number
+          nullable: true
+        feedback:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/SubmissionStatus"
+        submittedAt:
+          type: string
+        gradedAt:
+          type: string
+          nullable: true
+      required: [id, taskId, studentId, status, submittedAt]
+
+    SubmissionWithStudent:
+      type: object
+      properties:
+        id:
+          type: integer
+        taskId:
+          type: integer
+        studentId:
+          type: integer
+        studentName:
+          type: string
+        studentEmail:
+          type: string
+        textAnswer:
+          type: string
+          nullable: true
+        choiceAnswers:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              questionId:
+                type: string
+              optionId:
+                type: string
+            required: [questionId, optionId]
+        score:
+          type: number
+          nullable: true
+        maxScore:
+          type: number
+          nullable: true
+        feedback:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/SubmissionStatus"
+        submittedAt:
+          type: string
+        gradedAt:
+          type: string
+          nullable: true
+      required: [id, taskId, studentId, studentName, studentEmail, status, submittedAt]
+
+    GradeSubmissionBody:
+      type: object
+      properties:
+        score:
+          type: number
+        feedback:
+          type: string
+          nullable: true
+      required: [score]
+
+    ActivityItem:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [task_created, submission_received, submission_graded]
+        title:
+          type: string
+        subtitle:
+          type: string
+        timestamp:
+          type: string
+      required: [id, kind, title, subtitle, timestamp]
