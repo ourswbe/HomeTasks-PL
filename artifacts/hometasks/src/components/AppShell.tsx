@@ -7,8 +7,9 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Sparkles, LogOut, LayoutDashboard, BookOpen, Users, GraduationCap } from "lucide-react";
+import { Sparkles, LogOut, LayoutDashboard, BookOpen, Users, GraduationCap, Moon, Sun } from "lucide-react";
 import { ROLE_LABELS } from "@/lib/format";
+import { useTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
 
 function NavLink({
@@ -42,6 +43,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [location, setLocation] = useLocation();
   const qc = useQueryClient();
   const logoutMutation = useLogout();
+  const { theme, toggle: toggleTheme } = useTheme();
 
   if (!user) {
     return <>{children}</>;
@@ -102,29 +104,50 @@ export default function AppShell({ children }: { children: ReactNode }) {
               </div>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
-            data-testid="button-logout"
-            onClick={async () => {
-              await logoutMutation.mutateAsync();
-              await qc.invalidateQueries({ queryKey: getGetMeQueryKey() });
-              await qc.clear();
-              setLocation("/login");
-            }}
-          >
-            <LogOut className="mr-2 h-4 w-4" />
-            Выйти
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              data-testid="button-logout"
+              onClick={async () => {
+                await logoutMutation.mutateAsync();
+                await qc.invalidateQueries({ queryKey: getGetMeQueryKey() });
+                await qc.clear();
+                setLocation("/login");
+              }}
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Выйти
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="button-theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+              title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+          </div>
         </div>
       </aside>
       <main className="min-w-0 flex-1">
-        <div className="border-b border-border bg-card px-6 py-3 md:hidden">
+        <div className="flex items-center justify-between border-b border-border bg-card px-6 py-3 md:hidden">
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
             <div className="font-semibold">HomeTasks</div>
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            data-testid="button-theme-toggle-mobile"
+            aria-label="Сменить тему"
+          >
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
         </div>
         <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8 md:py-10">
           {children}

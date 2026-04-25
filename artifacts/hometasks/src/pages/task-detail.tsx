@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useRoute, useLocation } from "wouter";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useGetTask,
   useSubmitTask,
-  useDeleteTask,
   useListTaskSubmissions,
   useGradeSubmission,
   getGetTaskQueryKey,
@@ -21,7 +20,18 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import { formatDateTime } from "@/lib/format";
-import { ArrowLeft, BookOpen, ClipboardCheck, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  ClipboardCheck,
+  Trash2,
+  Save,
+  AlarmClock,
+  Send,
+  Check,
+  X,
+  Hourglass,
+} from "lucide-react";
 
 type TestQuestion = {
   id: string;
@@ -72,8 +82,34 @@ type Submission = {
   gradedAt: string | null;
 };
 
+type ExtensionRequest = {
+  id: number;
+  taskId: number;
+  studentId: number;
+  studentName: string | null;
+  reason: string;
+  requestedDeadline: string;
+  status: string;
+  decidedAt: string | null;
+  createdAt: string;
+};
+
 function initials(name: string) {
   return name.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("");
+}
+
+function timeLeftLabel(iso: string): { label: string; danger: boolean; overdue: boolean } {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms < 0) return { label: "Просрочено", danger: true, overdue: true };
+  const h = Math.floor(ms / (1000 * 60 * 60));
+  const danger = h < 24;
+  if (h < 1) {
+    const m = Math.floor(ms / (1000 * 60));
+    return { label: `Осталось ${m} мин`, danger: true, overdue: false };
+  }
+  if (h < 24) return { label: `Осталось ${h} ч`, danger, overdue: false };
+  const d = Math.floor(h / 24);
+  return { label: `Осталось ${d} дн`, danger: false, overdue: false };
 }
 
 export default function TaskDetailPage() {
@@ -87,6 +123,7 @@ export default function TaskDetailPage() {
   const { data } = useGetTask(taskId);
   const task = data as Task | undefined;
   const isOverdue = task ? new Date(task.deadline).getTime() < Date.now() : false;
+  const tl = task ? timeLeftLabel(task.deadline) : null;
 
   if (!task) {
     return <div className="text-sm text-muted-foreground">Загрузка...</div>;
@@ -130,12 +167,17 @@ export default function TaskDetailPage() {
         )}
       </div>
 
-      <Card>
+      <Card className={tl?.danger && !isOverdue ? "border-rose-300 dark:border-rose-500/40" : undefined}>
         <CardHeader>
           <CardTitle>Описание</CardTitle>
-          <CardDescription>
-            Дедлайн: {formatDateTime(task.deadline)}
-            {isOverdue && <Badge className="ml-2" variant="destructive">Просрочено</Badge>}
+          <CardDescription className="flex flex-wrap items-center gap-2">
+            <span>Дедлайн: {formatDateTime(task.deadline)}</span>
+            {tl && (
+              <Badge variant={tl.overdue ? "destructive" : tl.danger ? "destructive" : "secondary"}>
+                {tl.danger && !tl.overdue && <AlarmClock className="mr-1 h-3 w-3" />}
+                {tl.label}
+              </Badge>
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -146,6 +188,8 @@ export default function TaskDetailPage() {
       </Card>
 
       {user?.role === "student" && <StudentSection task={task} isOverdue={isOverdue} />}
+      {user?.role === "student" && <StudentExtensionSection task={task} isOverdue={isOverdue} />}
+      {user?.role === "teacher" && task.teacherId === user.id && <TeacherExtensionSection task={task} />}
       {(user?.role === "teacher" && task.teacherId === user.id) && <TeacherSubmissions task={task} />}
       {(user?.role === "admin") && <TeacherSubmissions task={task} readOnly />}
     </div>
@@ -181,9 +225,13 @@ function StudentSection({ task, isOverdue }: { task: Task; isOverdue: boolean })
     task.mySubmission?.choiceAnswers?.forEach((c) => (m[c.questionId] = c.optionId));
     return m;
   });
+  const [savingDraft, setSavingDraft] = useState(false);
   const submit = useSubmitTask();
   const sub = task.mySubmission;
-  const locked = !!sub || isOverdue;
+  const isDraft = sub?.status === "draft";
+  const isChecked = sub?.status === "checked";
+  const isSubmittedOnly = sub?.status === "submitted";
+  const locked = isChecked || isSubmittedOnly || isOverdue;
 
   useEffect(() => {
     setTextAnswer(task.mySubmission?.textAnswer ?? "");
@@ -192,14 +240,58 @@ function StudentSection({ task, isOverdue }: { task: Task; isOverdue: boolean })
     setChoices(m);
   }, [task.id, task.mySubmission]);
 
+  async function saveDraft() {
+    if (locked) return;
+    setSavingDraft(true);
+    try {
+      const body: { textAnswer?: string | null; choiceAnswers?: ChoiceAnswer[] | null } =
+        task.type === "text"
+          ? { textAnswer: textAnswer || null }
+          : {
+              choiceAnswers: Object.entries(choices).map(([questionId, optionId]) => ({
+                questionId,
+                optionId,
+              })),
+            };
+      const r = await fetch(`/api/tasks/${task.id}/draft`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || "Не удалось сохранить");
+      }
+      await qc.invalidateQueries({ queryKey: getGetTaskQueryKey(task.id) });
+      await qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+      toast({ title: "Черновик сохранён" });
+    } catch (err) {
+      toast({
+        title: "Не удалось сохранить",
+        description: err instanceof Error ? err.message : "",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingDraft(false);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Ваш ответ</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          Ваш ответ
+          {isDraft && (
+            <Badge variant="secondary">
+              <Hourglass className="mr-1 h-3 w-3" />
+              Черновик
+            </Badge>
+          )}
+        </CardTitle>
         {sub && (
           <CardDescription>
-            Отправлено {formatDateTime(sub.submittedAt)}
-            {sub.status === "checked" && (
+            {isDraft ? "Сохранено" : "Отправлено"} {formatDateTime(sub.submittedAt)}
+            {isChecked && (
               <>
                 {" · "}
                 <span className="font-medium text-foreground">
@@ -231,8 +323,8 @@ function StudentSection({ task, isOverdue }: { task: Task; isOverdue: boolean })
                 <div className="space-y-1">
                   {q.options.map((o) => {
                     const isSelected = choices[q.id] === o.id;
-                    const correct = sub?.status === "checked" && q.correctOptionId === o.id;
-                    const wrongPicked = sub?.status === "checked" && isSelected && q.correctOptionId !== o.id;
+                    const correct = isChecked && q.correctOptionId === o.id;
+                    const wrongPicked = isChecked && isSelected && q.correctOptionId !== o.id;
                     return (
                       <label
                         key={o.id}
@@ -265,58 +357,75 @@ function StudentSection({ task, isOverdue }: { task: Task; isOverdue: boolean })
           </div>
         )}
         {sub?.feedback && (
-          <div className="rounded-lg border border-border bg-secondary p-3 text-sm">
-            <div className="mb-1 font-medium">Комментарий учителя</div>
-            <p className="whitespace-pre-wrap text-secondary-foreground">{sub.feedback}</p>
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+            <div className="mb-1 font-medium text-primary">Комментарий учителя</div>
+            <p className="whitespace-pre-wrap text-foreground">{sub.feedback}</p>
           </div>
         )}
         {!locked && (
-          <Button
-            disabled={submit.isPending}
-            data-testid="button-submit-task"
-            onClick={async () => {
-              try {
-                if (task.type === "text") {
-                  if (!textAnswer.trim()) {
-                    toast({ title: "Введите ответ", variant: "destructive" });
-                    return;
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={savingDraft}
+              data-testid="button-save-draft"
+              onClick={saveDraft}
+            >
+              <Save className="mr-2 h-4 w-4" />
+              {savingDraft ? "Сохраняем..." : "Сохранить черновик"}
+            </Button>
+            <Button
+              disabled={submit.isPending}
+              data-testid="button-submit-task"
+              onClick={async () => {
+                try {
+                  if (task.type === "text") {
+                    if (!textAnswer.trim()) {
+                      toast({ title: "Введите ответ", variant: "destructive" });
+                      return;
+                    }
+                    await submit.mutateAsync({
+                      taskId: task.id,
+                      data: { textAnswer },
+                    });
+                  } else {
+                    const choiceAnswers = Object.entries(choices).map(([questionId, optionId]) => ({
+                      questionId,
+                      optionId,
+                    }));
+                    if (choiceAnswers.length !== (task.questions ?? []).length) {
+                      toast({ title: "Ответьте на все вопросы", variant: "destructive" });
+                      return;
+                    }
+                    await submit.mutateAsync({
+                      taskId: task.id,
+                      data: { choiceAnswers },
+                    });
                   }
-                  await submit.mutateAsync({
-                    taskId: task.id,
-                    data: { textAnswer },
-                  });
-                } else {
-                  const choiceAnswers = Object.entries(choices).map(([questionId, optionId]) => ({
-                    questionId,
-                    optionId,
-                  }));
-                  if (choiceAnswers.length !== (task.questions ?? []).length) {
-                    toast({ title: "Ответьте на все вопросы", variant: "destructive" });
-                    return;
-                  }
-                  await submit.mutateAsync({
-                    taskId: task.id,
-                    data: { choiceAnswers },
+                  await qc.invalidateQueries({ queryKey: getGetTaskQueryKey(task.id) });
+                  await qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+                  toast({ title: "Работа отправлена" });
+                } catch (err) {
+                  toast({
+                    title: "Не удалось отправить",
+                    description: err instanceof Error ? err.message : "",
+                    variant: "destructive",
                   });
                 }
-                await qc.invalidateQueries({ queryKey: getGetTaskQueryKey(task.id) });
-                await qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
-                toast({ title: "Работа отправлена" });
-              } catch (err) {
-                toast({
-                  title: "Не удалось отправить",
-                  description: err instanceof Error ? err.message : "",
-                  variant: "destructive",
-                });
-              }
-            }}
-          >
-            {submit.isPending ? "Отправка..." : "Отправить"}
-          </Button>
+              }}
+            >
+              <Send className="mr-2 h-4 w-4" />
+              {submit.isPending ? "Отправка..." : "Отправить"}
+            </Button>
+          </div>
         )}
-        {sub && sub.status === "submitted" && (
+        {isSubmittedOnly && (
           <div className="rounded-md bg-secondary p-3 text-sm text-secondary-foreground">
-            Работа на проверке
+            Работа отправлена и ждёт проверки
+          </div>
+        )}
+        {isOverdue && !sub && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            Срок сдачи истёк. Можно попросить у учителя продление ниже.
           </div>
         )}
       </CardContent>
@@ -324,9 +433,273 @@ function StudentSection({ task, isOverdue }: { task: Task; isOverdue: boolean })
   );
 }
 
+function StudentExtensionSection({ task, isOverdue }: { task: Task; isOverdue: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [reason, setReason] = useState("");
+  const [requestedDate, setRequestedDate] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const sub = task.mySubmission;
+  const finished = sub?.status === "checked";
+
+  const { data } = useQuery<ExtensionRequest[]>({
+    queryKey: ["extensions", task.id],
+    queryFn: async () => {
+      const r = await fetch(`/api/tasks/${task.id}/extension-requests`);
+      if (!r.ok) return [];
+      return r.json();
+    },
+  });
+  const requests = data ?? [];
+  const pending = requests.find((r) => r.status === "pending");
+
+  if (finished) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <AlarmClock className="h-5 w-5 text-primary" />
+          Попросить продление
+        </CardTitle>
+        <CardDescription>
+          Если не успеваете — отправьте запрос учителю. Он может одобрить или отказать.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {requests.length > 0 && (
+          <ul className="space-y-2">
+            {requests.map((r) => (
+              <li
+                key={r.id}
+                className="rounded-md border border-border bg-card p-3 text-sm"
+                data-testid={`row-my-extension-${r.id}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-muted-foreground">
+                    Запрошено до {formatDateTime(r.requestedDeadline)}
+                  </div>
+                  <Badge
+                    variant={
+                      r.status === "approved"
+                        ? "default"
+                        : r.status === "denied"
+                          ? "destructive"
+                          : "secondary"
+                    }
+                  >
+                    {r.status === "approved"
+                      ? "Одобрено"
+                      : r.status === "denied"
+                        ? "Отказано"
+                        : "На рассмотрении"}
+                  </Badge>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-sm">{r.reason}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!pending && (sub?.status !== "submitted") && (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="ext-reason">Причина</Label>
+              <Textarea
+                id="ext-reason"
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Например: заболел, нужна ещё пара дней"
+                data-testid="input-extension-reason"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ext-date">Желаемый дедлайн</Label>
+              <Input
+                id="ext-date"
+                type="datetime-local"
+                value={requestedDate}
+                onChange={(e) => setRequestedDate(e.target.value)}
+                data-testid="input-extension-date"
+              />
+              <p className="text-xs text-muted-foreground">
+                Должно быть позже текущего дедлайна {formatDateTime(task.deadline)}
+                {isOverdue ? " (уже просрочен)" : ""}
+              </p>
+            </div>
+            <Button
+              disabled={submitting}
+              data-testid="button-request-extension"
+              onClick={async () => {
+                if (!reason.trim()) {
+                  toast({ title: "Опишите причину", variant: "destructive" });
+                  return;
+                }
+                if (!requestedDate) {
+                  toast({ title: "Укажите желаемую дату", variant: "destructive" });
+                  return;
+                }
+                setSubmitting(true);
+                try {
+                  const r = await fetch(`/api/tasks/${task.id}/extension-requests`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      reason,
+                      requestedDeadline: new Date(requestedDate).toISOString(),
+                    }),
+                  });
+                  if (!r.ok) {
+                    const j = await r.json().catch(() => ({}));
+                    throw new Error(j.error || "Не удалось отправить");
+                  }
+                  setReason("");
+                  setRequestedDate("");
+                  await qc.invalidateQueries({ queryKey: ["extensions", task.id] });
+                  toast({ title: "Запрос отправлен учителю" });
+                } catch (err) {
+                  toast({
+                    title: "Ошибка",
+                    description: err instanceof Error ? err.message : "",
+                    variant: "destructive",
+                  });
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+            >
+              {submitting ? "Отправляем..." : "Отправить запрос"}
+            </Button>
+          </div>
+        )}
+        {pending && (
+          <div className="rounded-md bg-secondary p-3 text-sm text-secondary-foreground">
+            Запрос отправлен и ждёт ответа учителя.
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TeacherExtensionSection({ task }: { task: Task }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const { data } = useQuery<ExtensionRequest[]>({
+    queryKey: ["extensions", task.id],
+    queryFn: async () => {
+      const r = await fetch(`/api/tasks/${task.id}/extension-requests`);
+      if (!r.ok) return [];
+      return r.json();
+    },
+  });
+  const requests = data ?? [];
+  if (requests.length === 0) return null;
+
+  async function decide(id: number, approve: boolean) {
+    setBusyId(id);
+    try {
+      const r = await fetch(`/api/extension-requests/${id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approve }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || "Не удалось");
+      }
+      await qc.invalidateQueries({ queryKey: ["extensions", task.id] });
+      await qc.invalidateQueries({ queryKey: getGetTaskQueryKey(task.id) });
+      await qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+      await qc.invalidateQueries({ queryKey: ["extension-requests"] });
+      toast({ title: approve ? "Дедлайн продлён" : "Запрос отклонён" });
+    } catch (err) {
+      toast({
+        title: "Ошибка",
+        description: err instanceof Error ? err.message : "",
+        variant: "destructive",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <AlarmClock className="h-5 w-5 text-primary" />
+          Запросы на продление
+        </CardTitle>
+        <CardDescription>{requests.filter((r) => r.status === "pending").length} ожидают вашего решения</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="space-y-3">
+          {requests.map((r) => (
+            <li
+              key={r.id}
+              className="space-y-2 rounded-lg border border-border bg-card p-3"
+              data-testid={`row-extension-${r.id}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm">
+                  <div className="font-medium">{r.studentName ?? "Ученик"}</div>
+                  <div className="text-xs text-muted-foreground">
+                    Просит до {formatDateTime(r.requestedDeadline)}
+                  </div>
+                </div>
+                <Badge
+                  variant={
+                    r.status === "approved"
+                      ? "default"
+                      : r.status === "denied"
+                        ? "destructive"
+                        : "secondary"
+                  }
+                >
+                  {r.status === "approved"
+                    ? "Одобрено"
+                    : r.status === "denied"
+                      ? "Отказано"
+                      : "Новый"}
+                </Badge>
+              </div>
+              <p className="whitespace-pre-wrap text-sm text-foreground">{r.reason}</p>
+              {r.status === "pending" && (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={busyId === r.id}
+                    onClick={() => decide(r.id, true)}
+                    data-testid={`button-approve-${r.id}`}
+                  >
+                    <Check className="mr-1 h-4 w-4" />
+                    Одобрить
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === r.id}
+                    onClick={() => decide(r.id, false)}
+                    data-testid={`button-deny-${r.id}`}
+                  >
+                    <X className="mr-1 h-4 w-4" />
+                    Отказать
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 function TeacherSubmissions({ task, readOnly }: { task: Task; readOnly?: boolean }) {
   const { data } = useListTaskSubmissions(task.id);
-  const subs = (data ?? []) as Submission[];
+  const subs = ((data ?? []) as Submission[]).filter((s) => s.status !== "draft");
   return (
     <Card>
       <CardHeader>
@@ -413,7 +786,7 @@ function SubmissionRow({ task, sub, readOnly }: { task: Task; sub: Submission; r
             <Label htmlFor={`fb-${sub.id}`}>Комментарий</Label>
             <Input
               id={`fb-${sub.id}`}
-              placeholder="Необязательно"
+              placeholder="Что исправить или похвалить"
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
               data-testid={`input-feedback-${sub.id}`}

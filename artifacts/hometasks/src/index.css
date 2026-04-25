@@ -331,4 +331,34 @@
   .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
     inset: -1px;
   }
+
+  @keyframes hometasks-risk-pulse {
+    0%, 100% {
+      box-shadow: 0 0 0 0 hsl(340 85% 55% / 0.45);
+      border-color: hsl(340 85% 60%);
+    }
+    50% {
+      box-shadow: 0 0 0 6px hsl(340 85% 55% / 0);
+      border-color: hsl(340 85% 70%);
+    }
+  }
+
+  .risk-zone {
+    border-color: hsl(340 85% 60%);
+    background: linear-gradient(
+      to right,
+      hsl(340 100% 98%),
+      hsl(330 100% 99%)
+    );
+    animation: hometasks-risk-pulse 2.4s ease-in-out infinite;
+  }
+
+  .dark .risk-zone {
+    background: linear-gradient(
+      to right,
+      hsl(340 35% 18%),
+      hsl(330 30% 14%)
+    );
+    border-color: hsl(340 70% 55%);
+  }
 }
